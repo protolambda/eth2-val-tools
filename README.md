@@ -147,6 +147,33 @@ Example, list pubkeys (for a random new mnemonic), account range `[42, 123)`:
 eth2-val-tools pubkeys --validators-mnemonic="$(eth2-val-tools mnemonic)" --source-min=42 --source-max=123
 ```
 
+### `pq-seeds`
+
+Derives the post-quantum seeds of validators or builders from a mnemonic, following [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md).
+The account seed is the key at path `m/5326/3600/<chain_id>/<role>/<account>`, the leanXMSS seed and the VRF seed are expanded from it. Builders have no VRF seed.
+
+```
+Derive ERC-8517 post-quantum seeds (account seed, leanXMSS seed, VRF seed) for the given range of accounts. 1 json-encoded entry per line.
+
+Usage:
+  eth2-val-tools pq-seeds [flags]
+
+Flags:
+      --as-json-list        If the json datas should be wrapped with brackets and separated with commas, like a json list.
+      --chain-id uint       EIP-155 chain ID (DEPOSIT_CHAIN_ID) of the network the keys are used on, e.g. 1 for mainnet.
+  -h, --help                help for pq-seeds
+      --mnemonic string     Mnemonic to derive the post-quantum seeds from.
+      --passphrase string   Optional BIP-39 passphrase of the mnemonic.
+      --role string         Role of the accounts: validator or builder. Builders have no VRF seed. (default "validator")
+      --source-max uint     Maximum account index in HD path range (excl.)
+      --source-min uint     Minimum account index in HD path range (incl.)
+```
+
+Example, validator seeds on Hoodi, account range `[0, 2)`:
+```shell script
+eth2-val-tools pq-seeds --mnemonic="$(eth2-val-tools mnemonic)" --chain-id=560048 --source-min=0 --source-max=2
+```
+
 ## Output
 
 Eth2 clients structure their validators differently, but this tool outputs all the required data for each of them.

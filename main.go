@@ -764,6 +764,7 @@ func main() {
 	rootCmd.AddCommand(createDepositDatasCmd())
 	rootCmd.AddCommand(createPubkeysCmd())
 	rootCmd.AddCommand(createAddressChangesCmd())
+	rootCmd.AddCommand(createPQSeedsCmd())
 	rootCmd.SetOut(os.Stdout)
 	rootCmd.SetErr(os.Stderr)
 	if err := rootCmd.Execute(); err != nil {
