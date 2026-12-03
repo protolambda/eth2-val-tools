@@ -765,6 +765,7 @@ func main() {
 	rootCmd.AddCommand(createPubkeysCmd())
 	rootCmd.AddCommand(createAddressChangesCmd())
 	rootCmd.AddCommand(createPQSeedsCmd())
+	rootCmd.AddCommand(createPQKeysCmd())
 	rootCmd.SetOut(os.Stdout)
 	rootCmd.SetErr(os.Stderr)
 	if err := rootCmd.Execute(); err != nil {
