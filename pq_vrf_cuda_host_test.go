@@ -9,14 +9,17 @@ import (
 	"testing"
 
 	"github.com/tyler-smith/go-bip39"
+
+	"github.com/protolambda/eth2-val-tools/gpu"
+	"github.com/protolambda/eth2-val-tools/gpu/cuda"
 )
 
 func TestPQVRFCUDAKernelOnHost(t *testing.T) {
 	const subtreeHeight = 4
-	gpu := &pqVRFCUDAHost{subtreeHeight: subtreeHeight}
+	backend := cuda.NewHost(subtreeHeight)
 	seed := [32]byte(mustHex(t, "daf88216f203768b2b7f5ad1f660622ceed2a74e2d39c80adba2319fb494b341"))
 	for _, depth := range []int{5, 9, 14} {
-		root, siblings, err := pqVRFStateGPU(gpu, seed, depth)
+		root, siblings, err := pqVRFStateGPU(backend, seed, depth)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -34,11 +37,11 @@ func TestPQVRFCUDAKernelOnHost(t *testing.T) {
 
 func TestGeneratePQKeysWithGPU(t *testing.T) {
 	seed := bip39.NewSeed(pqTestMnemonic, "TREZOR")
-	run := func(gpu pqVRFGPU) (keys, states []byte) {
+	run := func(backend gpu.Backend) (keys, states []byte) {
 		out := t.TempDir()
 		cfg := &pqKeysConfig{
 			seed: seed, chainID: 1, role: pqRoleValidator, accountMin: 1, accountMax: 4,
-			outLoc: out, vrf: true, vrfDepth: 8, gpu: gpu, maxParallel: 2,
+			outLoc: out, vrf: true, vrfDepth: 8, gpu: backend, maxParallel: 2,
 			log: func(string, ...any) {},
 		}
 		if err := generatePQKeys(cfg); err != nil {
@@ -55,7 +58,7 @@ func TestGeneratePQKeysWithGPU(t *testing.T) {
 		}
 		return keys, states
 	}
-	gpuKeys, gpuStates := run(&pqVRFCUDAHost{subtreeHeight: 4})
+	gpuKeys, gpuStates := run(cuda.NewHost(4))
 	cpuKeys, cpuStates := run(nil)
 	if len(gpuKeys) != 4*64 || !bytes.Equal(gpuKeys, cpuKeys) || !bytes.Equal(gpuStates, cpuStates) {
 		t.Fatal("keys generated next to the gpu differ from those generated on the cpu")

@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "pq_vrf_cuda.h"
+#include "cuda.h"
 
 typedef unsigned long long u64;
 typedef u64 CUdeviceptr;

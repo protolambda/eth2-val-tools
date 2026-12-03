@@ -1,7 +1,7 @@
 #define PQVRF_HOST
 #include <stdlib.h>
 #include <string.h>
-#include "pq_vrf_cuda_kernel.cu"
+#include "kernel.cu"
 
 int pqvrf_cuda_host_run(const unsigned long long *pre, int depth, int subh, unsigned long long *out) {
     int top = depth - subh;

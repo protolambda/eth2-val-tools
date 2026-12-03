@@ -20,6 +20,8 @@ import (
 	"github.com/tyler-smith/go-bip39"
 	"golang.org/x/sync/errgroup"
 	leanpq "leanvm.org/go"
+
+	"github.com/protolambda/eth2-val-tools/gpu"
 )
 
 const (
@@ -114,7 +116,7 @@ type pqKeysConfig struct {
 	outLoc      string
 	vrf         bool
 	vrfDepth    int
-	gpu         pqVRFGPU
+	gpu         gpu.Backend
 	keystores   bool
 	xmssCache   bool
 	maxParallel int
@@ -339,13 +341,13 @@ func createPQKeysCmd() *cobra.Command {
 				cmd.PrintErrf(time.Now().Format(time.TimeOnly)+" "+format+"\n", args...)
 			}
 
-			var gpu pqVRFGPU
+			var backend gpu.Backend
 			if vrf && role == pqRoleValidator {
 				cmd.PrintErr(pqKeysWarning)
-				gpu, err = openPQVRFGPU(gpuChoice, logf)
+				backend, err = gpu.Open(gpuChoice, pqVRFGPUSubtreeHeight, logf)
 				checkErr(err, "failed to open the gpu")
-				if gpu != nil {
-					logf("hashing VRF trees on the gpu (%s)", gpu.Name())
+				if backend != nil {
+					logf("hashing VRF trees on the gpu (%s)", backend.Name())
 				} else {
 					logf("hashing VRF trees on the cpu: no gpu in use, expect minutes per validator")
 				}
@@ -363,7 +365,7 @@ func createPQKeysCmd() *cobra.Command {
 				keystores:   keystores,
 				xmssCache:   xmssCache,
 				maxParallel: maxParallel,
-				gpu:         gpu,
+				gpu:         backend,
 				log:         logf,
 			}
 			checkErr(generatePQKeys(cfg), "failed to generate post-quantum keys")

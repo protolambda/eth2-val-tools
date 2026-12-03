@@ -1,5 +1,5 @@
 FROM golang:1.26 AS build-env
-COPY * /src
+COPY . /src
 WORKDIR /src
 RUN go install .
 RUN go build -o /bin/eth2-val-tools

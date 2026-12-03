@@ -2,17 +2,21 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/protolambda/eth2-val-tools/gpu/cuda"
+)
 
 func TestPQVRFCUDA(t *testing.T) {
 	const subtreeHeight = 4
-	gpu, err := openPQVRFCUDA(subtreeHeight)
+	backend, err := cuda.Open(subtreeHeight)
 	if err != nil {
 		t.Skipf("no cuda gpu: %v", err)
 	}
 	seed := [32]byte(mustHex(t, "daf88216f203768b2b7f5ad1f660622ceed2a74e2d39c80adba2319fb494b341"))
 	for _, depth := range []int{5, 9, 14} {
-		root, siblings, err := pqVRFStateGPU(gpu, seed, depth)
+		root, siblings, err := pqVRFStateGPU(backend, seed, depth)
 		if err != nil {
 			t.Fatal(err)
 		}

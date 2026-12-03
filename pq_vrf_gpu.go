@@ -3,86 +3,36 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+
+	"github.com/protolambda/eth2-val-tools/gpu"
+	"github.com/protolambda/eth2-val-tools/gpu/lanes"
 )
 
 var pqVRFGPUSubtreeHeight = 0
 
-type pqVRFGPU interface {
-	Name() string
-	SubtreeHeight() int
-	TopTree(lanes *[14]uint32, depth int) ([]uint32, error)
-}
-
-var pqVRFGPUBackends = map[string]func() (pqVRFGPU, error){}
-
-var pqVRFGPUOrder = []string{"metal", "cuda"}
-
-func openPQVRFGPU(choice string, log func(format string, args ...any)) (pqVRFGPU, error) {
-	switch choice {
-	case "off":
-		return nil, nil
-	case "auto":
-		for _, name := range pqVRFGPUOrder {
-			open, ok := pqVRFGPUBackends[name]
-			if !ok {
-				continue
-			}
-			gpu, err := open()
-			if err != nil {
-				log("no %s gpu: %v", name, err)
-				continue
-			}
-			return gpu, nil
-		}
-		return nil, nil
-	default:
-		open, ok := pqVRFGPUBackends[choice]
-		if !ok {
-			return nil, fmt.Errorf("this build has no %q gpu support", choice)
-		}
-		return open()
-	}
-}
-
-func pqInterleave(v uint64) (even, odd uint32) {
-	for i := 0; i < 32; i++ {
-		even |= uint32(v>>(2*i)&1) << i
-		odd |= uint32(v>>(2*i+1)&1) << i
-	}
-	return even, odd
-}
-
-func pqDeinterleave(even, odd uint32) (v uint64) {
-	for i := 0; i < 32; i++ {
-		v |= uint64(even>>i&1) << (2 * i)
-		v |= uint64(odd>>i&1) << (2*i + 1)
-	}
-	return v
-}
-
-func pqVRFGPULanes(seed [32]byte) (lanes [14]uint32) {
+func pqVRFGPULanes(seed [32]byte) (out [14]uint32) {
 	var block [56]byte
 	n := copy(block[:], pqVRFSecretDomain)
 	n += copy(block[n:], seed[:])
 	block[n+8] = 0x01
 	for i := 0; i < 7; i++ {
-		lanes[2*i], lanes[2*i+1] = pqInterleave(binary.LittleEndian.Uint64(block[8*i:]))
+		out[2*i], out[2*i+1] = lanes.Interleave(binary.LittleEndian.Uint64(block[8*i:]))
 	}
-	return lanes
+	return out
 }
 
 func pqVRFGPUNode(words []uint32) (node [32]byte) {
 	for lane := 0; lane < 4; lane++ {
-		binary.LittleEndian.PutUint64(node[8*lane:], pqDeinterleave(words[2*lane], words[2*lane+1]))
+		binary.LittleEndian.PutUint64(node[8*lane:], lanes.Deinterleave(words[2*lane], words[2*lane+1]))
 	}
 	return node
 }
 
-func pqVRFStateGPU(gpu pqVRFGPU, seed [32]byte, depth int) (root [32]byte, siblings [][32]byte, err error) {
-	subtreeHeight := gpu.SubtreeHeight()
+func pqVRFStateGPU(backend gpu.Backend, seed [32]byte, depth int) (root [32]byte, siblings [][32]byte, err error) {
+	subtreeHeight := backend.SubtreeHeight()
 	top := depth - subtreeHeight
-	lanes := pqVRFGPULanes(seed)
-	words, err := gpu.TopTree(&lanes, depth)
+	input := pqVRFGPULanes(seed)
+	words, err := backend.TopTree(&input, depth)
 	if err != nil {
 		return root, nil, err
 	}

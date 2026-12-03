@@ -1,7 +1,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #include <string.h>
-#include "pq_vrf_metal.h"
+#include "metal.h"
 
 static id<MTLDevice> device;
 static id<MTLComputePipelineState> subtreePipeline;

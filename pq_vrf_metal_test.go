@@ -2,17 +2,21 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/protolambda/eth2-val-tools/gpu/metal"
+)
 
 func TestPQVRFMetal(t *testing.T) {
 	const subtreeHeight = 4
-	gpu, err := openPQVRFMetal(subtreeHeight)
+	backend, err := metal.Open(subtreeHeight)
 	if err != nil {
 		t.Skipf("no metal gpu: %v", err)
 	}
 	seed := [32]byte(mustHex(t, "daf88216f203768b2b7f5ad1f660622ceed2a74e2d39c80adba2319fb494b341"))
 	for _, depth := range []int{5, 9, 14} {
-		root, siblings, err := pqVRFStateGPU(gpu, seed, depth)
+		root, siblings, err := pqVRFStateGPU(backend, seed, depth)
 		if err != nil {
 			t.Fatal(err)
 		}

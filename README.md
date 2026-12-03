@@ -180,16 +180,16 @@ Generates everything a post-quantum network needs for a range of accounts of a m
 
 **This is slow.** Every validator has a VRF tree of `2^31` leaves, which takes `3 * 2^31` (6.4 billion) hashes, two per leaf and one per inner node: minutes per validator on all cores of a fast machine, hours for a few hundred validators. Generate the keys of a network once, ahead of time, and hand the files to the tools that need them. A run that is stopped can be started again with the same `--out-loc`: finished VRF trees and keystores are kept. `--vrf=false` skips the VRF trees.
 
-The VRF trees are hashed on a GPU when the machine has one, about 1 second per validator on an NVIDIA RTX 5090 and 7 seconds on an Apple M5 Max, against about 2 minutes on the CPU cores of the latter. `--gpu` is `auto` by default: Metal on macOS, CUDA on Linux, else the CPU. Each tree hashed on a GPU is checked against the CPU for its first subtree and its root.
+The VRF trees are hashed on a GPU when the machine has one, about 1 second per validator on an NVIDIA RTX 5090 and 5 to 7 seconds on an Apple M5 Max, against about 2 minutes on the CPU cores of the latter. `--gpu` is `auto` by default: Metal on macOS, CUDA on Linux, else the CPU. Each tree hashed on a GPU is checked against the CPU for its first subtree and its root.
 - Metal needs a macOS build with cgo, which is what `go build` gives on a Mac with the Xcode command line tools.
-- CUDA needs a Linux build with cgo and the NVIDIA driver (`libcuda.so.1`), which is loaded when the tool runs: the same binary uses the CPU where it is missing. In a container, the NVIDIA container toolkit provides the driver: `docker run --gpus all`. The kernel is shipped compiled, in `pq_vrf_cuda_kernel.ptx`: after a change to `pq_vrf_cuda_kernel.cu`, build it again with `nvcc -ptx -O3 pq_vrf_cuda_kernel.cu -o pq_vrf_cuda_kernel.ptx`.
+- CUDA needs a Linux build with cgo and the NVIDIA driver (`libcuda.so.1`), which is loaded when the tool runs: the same binary uses the CPU where it is missing. In a container, the NVIDIA container toolkit provides the driver: `docker run --gpus all`. The kernel is shipped compiled, in `gpu/cuda/kernel.ptx`: after a change to `gpu/cuda/kernel.cu`, build it again with `nvcc -ptx -O3 gpu/cuda/kernel.cu -o gpu/cuda/kernel.ptx`.
 
 Approximate times for 10,000 validators, from runs of 64 to 256 accounts:
 
 | Machine | Public keys | Public keys and tree caches | VRF trees | Total |
 | --- | --- | --- | --- | --- |
 | 32 threads (Ryzen 9 9950X3D), NVIDIA RTX 5090 | 3 min | 9 min | 2.9 h (1.03 s each) | 2.9 h |
-| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 20 h (7 s each) | 20 h |
+| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 14 to 20 h (5 to 7 s each) | 14 to 20 h |
 | 18 cores (Apple M5 Max), CPU only | 25 min | 1.3 h | 13.5 days (2 min each) | 2 weeks |
 
 With a GPU, the public keys and tree caches are built on the CPU while the GPU hashes the VRF trees, so a run takes as long as the VRF trees. Without one, they are built first, then the VRF trees one after the other. Writing the keystores adds less than a minute.
