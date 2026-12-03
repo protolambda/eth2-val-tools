@@ -268,7 +268,7 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 			left := cfg.accountMax - account - 1
 			perKey := time.Since(begin) / time.Duration(hashed)
 			cfg.log("VRF tree of account %d: root 0x%x, %s per tree, at most %s left for %d accounts",
-				account, root, perKey.Round(10*time.Millisecond), (perKey * time.Duration(left)).Round(time.Minute), left)
+				account, root, perKey.Round(10*time.Millisecond), (perKey * time.Duration(left)).Round(time.Second), left)
 		}
 		if _, err := keyFile.WriteAt(state[:32], int64(account)*pqKeyRecordSize+32); err != nil {
 			return err
