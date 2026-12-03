@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pkg/profile"
+	"github.com/protolambda/eth2-val-tools/pq"
 	"github.com/spf13/cobra"
 	"github.com/tyler-smith/go-bip39"
 	"golang.org/x/sync/errgroup"
@@ -764,8 +765,8 @@ func main() {
 	rootCmd.AddCommand(createDepositDatasCmd())
 	rootCmd.AddCommand(createPubkeysCmd())
 	rootCmd.AddCommand(createAddressChangesCmd())
-	rootCmd.AddCommand(createPQSeedsCmd())
-	rootCmd.AddCommand(createPQKeysCmd())
+	rootCmd.AddCommand(pq.SeedsCmd())
+	rootCmd.AddCommand(pq.KeysCmd())
 	rootCmd.SetOut(os.Stdout)
 	rootCmd.SetErr(os.Stderr)
 	if err := rootCmd.Execute(); err != nil {

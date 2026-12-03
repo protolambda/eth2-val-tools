@@ -1,4 +1,4 @@
-package main
+package pq
 
 import (
 	"bytes"
@@ -17,35 +17,35 @@ import (
 )
 
 const (
-	pqKeystoreVersion = 5
-	pqKeystoreScheme  = "leanxmss"
-	pqKeystoreCipher  = "aes-256-ctr"
-	pqKeystoreDKLen   = 64
+	keystoreVersion = 5
+	keystoreScheme  = "leanxmss"
+	keystoreCipher  = "aes-256-ctr"
+	keystoreDKLen   = 64
 )
 
-type pqKeystoreModule struct {
+type keystoreModule struct {
 	Function string         `json:"function"`
 	Params   map[string]any `json:"params"`
 	Message  string         `json:"message"`
 }
 
-type pqKeystoreCrypto struct {
-	KDF      pqKeystoreModule `json:"kdf"`
-	Checksum pqKeystoreModule `json:"checksum"`
-	Cipher   pqKeystoreModule `json:"cipher"`
+type keystoreCrypto struct {
+	KDF      keystoreModule `json:"kdf"`
+	Checksum keystoreModule `json:"checksum"`
+	Cipher   keystoreModule `json:"cipher"`
 }
 
-type pqKeystore struct {
-	Crypto      pqKeystoreCrypto `json:"crypto"`
-	Description string           `json:"description"`
-	Scheme      string           `json:"scheme"`
-	Pubkey      string           `json:"pubkey"`
-	Path        string           `json:"path"`
-	UUID        string           `json:"uuid"`
-	Version     int              `json:"version"`
+type keystore struct {
+	Crypto      keystoreCrypto `json:"crypto"`
+	Description string         `json:"description"`
+	Scheme      string         `json:"scheme"`
+	Pubkey      string         `json:"pubkey"`
+	Path        string         `json:"path"`
+	UUID        string         `json:"uuid"`
+	Version     int            `json:"version"`
 }
 
-func pqKeystoreParamInt(params map[string]any, name string) (int, error) {
+func keystoreParamInt(params map[string]any, name string) (int, error) {
 	v, ok := params[name].(float64)
 	if !ok {
 		if i, ok := params[name].(int); ok {
@@ -56,13 +56,13 @@ func pqKeystoreParamInt(params map[string]any, name string) (int, error) {
 	return int(v), nil
 }
 
-func pqKeystoreDecryptionKey(password []byte, kdf *pqKeystoreModule) ([]byte, error) {
-	dklen, err := pqKeystoreParamInt(kdf.Params, "dklen")
+func keystoreDecryptionKey(password []byte, kdf *keystoreModule) ([]byte, error) {
+	dklen, err := keystoreParamInt(kdf.Params, "dklen")
 	if err != nil {
 		return nil, err
 	}
-	if dklen != pqKeystoreDKLen {
-		return nil, fmt.Errorf("dklen must be %d, got %d", pqKeystoreDKLen, dklen)
+	if dklen != keystoreDKLen {
+		return nil, fmt.Errorf("dklen must be %d, got %d", keystoreDKLen, dklen)
 	}
 	saltHex, _ := kdf.Params["salt"].(string)
 	salt, err := hex.DecodeString(saltHex)
@@ -71,34 +71,34 @@ func pqKeystoreDecryptionKey(password []byte, kdf *pqKeystoreModule) ([]byte, er
 	}
 	switch kdf.Function {
 	case "scrypt":
-		n, err := pqKeystoreParamInt(kdf.Params, "n")
+		n, err := keystoreParamInt(kdf.Params, "n")
 		if err != nil {
 			return nil, err
 		}
-		r, err := pqKeystoreParamInt(kdf.Params, "r")
+		r, err := keystoreParamInt(kdf.Params, "r")
 		if err != nil {
 			return nil, err
 		}
-		p, err := pqKeystoreParamInt(kdf.Params, "p")
+		p, err := keystoreParamInt(kdf.Params, "p")
 		if err != nil {
 			return nil, err
 		}
-		return scrypt.Key(password, salt, n, r, p, pqKeystoreDKLen)
+		return scrypt.Key(password, salt, n, r, p, keystoreDKLen)
 	case "pbkdf2":
-		c, err := pqKeystoreParamInt(kdf.Params, "c")
+		c, err := keystoreParamInt(kdf.Params, "c")
 		if err != nil {
 			return nil, err
 		}
 		if prf, _ := kdf.Params["prf"].(string); prf != "hmac-sha256" {
 			return nil, fmt.Errorf("unsupported prf %q", prf)
 		}
-		return pbkdf2.Key(sha256.New, string(password), salt, c, pqKeystoreDKLen)
+		return pbkdf2.Key(sha256.New, string(password), salt, c, keystoreDKLen)
 	default:
 		return nil, fmt.Errorf("unsupported kdf %q", kdf.Function)
 	}
 }
 
-func pqKeystoreAES256CTR(key, iv, in []byte) ([]byte, error) {
+func keystoreAES256CTR(key, iv, in []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -108,55 +108,55 @@ func pqKeystoreAES256CTR(key, iv, in []byte) ([]byte, error) {
 	return out, nil
 }
 
-func pqKeystoreChecksum(decryptionKey, cipherMessage []byte) string {
+func keystoreChecksum(decryptionKey, cipherMessage []byte) string {
 	h := sha256.New()
 	h.Write(decryptionKey[32:64])
 	h.Write(cipherMessage)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func encryptPQKeystore(accountSeed [32]byte, password []byte, kdf pqKeystoreModule, iv []byte, pubkey [32]byte, path string, id uuid.UUID, description string) (*pqKeystore, error) {
+func encryptKeystore(accountSeed [32]byte, password []byte, kdf keystoreModule, iv []byte, pubkey [32]byte, path string, id uuid.UUID, description string) (*keystore, error) {
 	if len(iv) != aes.BlockSize {
 		return nil, fmt.Errorf("iv must be %d bytes", aes.BlockSize)
 	}
-	dk, err := pqKeystoreDecryptionKey(password, &kdf)
+	dk, err := keystoreDecryptionKey(password, &kdf)
 	if err != nil {
 		return nil, err
 	}
-	cipherMessage, err := pqKeystoreAES256CTR(dk[:32], iv, accountSeed[:])
+	cipherMessage, err := keystoreAES256CTR(dk[:32], iv, accountSeed[:])
 	if err != nil {
 		return nil, err
 	}
-	return &pqKeystore{
-		Crypto: pqKeystoreCrypto{
+	return &keystore{
+		Crypto: keystoreCrypto{
 			KDF:      kdf,
-			Checksum: pqKeystoreModule{Function: "sha256", Params: map[string]any{}, Message: pqKeystoreChecksum(dk, cipherMessage)},
-			Cipher:   pqKeystoreModule{Function: pqKeystoreCipher, Params: map[string]any{"iv": hex.EncodeToString(iv)}, Message: hex.EncodeToString(cipherMessage)},
+			Checksum: keystoreModule{Function: "sha256", Params: map[string]any{}, Message: keystoreChecksum(dk, cipherMessage)},
+			Cipher:   keystoreModule{Function: keystoreCipher, Params: map[string]any{"iv": hex.EncodeToString(iv)}, Message: hex.EncodeToString(cipherMessage)},
 		},
 		Description: description,
-		Scheme:      pqKeystoreScheme,
+		Scheme:      keystoreScheme,
 		Pubkey:      hex.EncodeToString(pubkey[:]),
 		Path:        path,
 		UUID:        id.String(),
-		Version:     pqKeystoreVersion,
+		Version:     keystoreVersion,
 	}, nil
 }
 
-func decryptPQKeystore(data []byte, password []byte) (accountSeed [32]byte, err error) {
-	var ks pqKeystore
+func decryptKeystore(data []byte, password []byte) (accountSeed [32]byte, err error) {
+	var ks keystore
 	if err := json.Unmarshal(data, &ks); err != nil {
 		return accountSeed, err
 	}
-	if ks.Version != pqKeystoreVersion {
+	if ks.Version != keystoreVersion {
 		return accountSeed, fmt.Errorf("unsupported keystore version %d", ks.Version)
 	}
-	if ks.Scheme != pqKeystoreScheme {
+	if ks.Scheme != keystoreScheme {
 		return accountSeed, fmt.Errorf("unknown scheme %q", ks.Scheme)
 	}
-	if ks.Crypto.Cipher.Function != pqKeystoreCipher {
+	if ks.Crypto.Cipher.Function != keystoreCipher {
 		return accountSeed, fmt.Errorf("unsupported cipher %q", ks.Crypto.Cipher.Function)
 	}
-	dk, err := pqKeystoreDecryptionKey(password, &ks.Crypto.KDF)
+	dk, err := keystoreDecryptionKey(password, &ks.Crypto.KDF)
 	if err != nil {
 		return accountSeed, err
 	}
@@ -164,7 +164,7 @@ func decryptPQKeystore(data []byte, password []byte) (accountSeed [32]byte, err 
 	if err != nil || len(cipherMessage) != 32 {
 		return accountSeed, errors.New("bad cipher message")
 	}
-	if pqKeystoreChecksum(dk, cipherMessage) != ks.Crypto.Checksum.Message {
+	if keystoreChecksum(dk, cipherMessage) != ks.Crypto.Checksum.Message {
 		return accountSeed, errors.New("invalid password")
 	}
 	ivHex, _ := ks.Crypto.Cipher.Params["iv"].(string)
@@ -172,16 +172,16 @@ func decryptPQKeystore(data []byte, password []byte) (accountSeed [32]byte, err 
 	if err != nil || len(iv) != aes.BlockSize {
 		return accountSeed, errors.New("bad iv")
 	}
-	secret, err := pqKeystoreAES256CTR(dk[:32], iv, cipherMessage)
+	secret, err := keystoreAES256CTR(dk[:32], iv, cipherMessage)
 	if err != nil {
 		return accountSeed, err
 	}
 	copy(accountSeed[:], secret)
-	xmssSeed, err := pqXMSSSeed(accountSeed)
+	xmssSeed, err := XMSSSeed(accountSeed)
 	if err != nil {
 		return accountSeed, err
 	}
-	pubkey, err := pqXMSSPubkey(xmssSeed)
+	pubkey, err := xmssPubkey(xmssSeed)
 	if err != nil {
 		return accountSeed, err
 	}
@@ -191,7 +191,7 @@ func decryptPQKeystore(data []byte, password []byte) (accountSeed [32]byte, err 
 	return accountSeed, nil
 }
 
-func newPQKeystore(accountSeed [32]byte, password string, pubkey [32]byte, path string) (*pqKeystore, error) {
+func newKeystore(accountSeed [32]byte, password string, pubkey [32]byte, path string) (*keystore, error) {
 	var salt [32]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
@@ -200,10 +200,10 @@ func newPQKeystore(accountSeed [32]byte, password string, pubkey [32]byte, path 
 	if _, err := rand.Read(iv[:]); err != nil {
 		return nil, err
 	}
-	kdf := pqKeystoreModule{
+	kdf := keystoreModule{
 		Function: "pbkdf2",
-		Params:   map[string]any{"dklen": pqKeystoreDKLen, "c": 262144, "prf": "hmac-sha256", "salt": hex.EncodeToString(salt[:])},
+		Params:   map[string]any{"dklen": keystoreDKLen, "c": 262144, "prf": "hmac-sha256", "salt": hex.EncodeToString(salt[:])},
 		Message:  "",
 	}
-	return encryptPQKeystore(accountSeed, []byte(password), kdf, iv[:], pubkey, path, uuid.New(), "0x"+hex.EncodeToString(pubkey[:]))
+	return encryptKeystore(accountSeed, []byte(password), kdf, iv[:], pubkey, path, uuid.New(), "0x"+hex.EncodeToString(pubkey[:]))
 }

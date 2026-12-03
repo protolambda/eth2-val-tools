@@ -1,4 +1,4 @@
-package main
+package pq
 
 import (
 	"crypto/rand"
@@ -25,14 +25,14 @@ import (
 )
 
 const (
-	pqKeyFileDomain  = "leanxmss-erc8517-keys"
-	pqKeyRecordSize  = 64
-	pqKeystoreName   = "voting-keystore.json"
-	pqKeysDirName    = "keys"
-	pqSecretsDirName = "secrets"
+	keyFileDomain  = "leanxmss-erc8517-keys"
+	keyRecordSize  = 64
+	keystoreName   = "voting-keystore.json"
+	keysDirName    = "keys"
+	secretsDirName = "secrets"
 )
 
-const pqKeysWarning = `
+const keysWarning = `
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!  WARNING: POST-QUANTUM KEY GENERATION TAKES A LONG TIME                    !!
 !!                                                                            !!
@@ -44,13 +44,13 @@ const pqKeysWarning = `
 `
 
 const (
-	pqXMSSCacheLeafA   = uint32(1 << 15)
-	pqXMSSCacheLeafB   = uint32(1<<15 + 1<<29 + 1<<30)
-	pqXMSSCacheSize    = 14696
-	pqXMSSCacheTopSize = 4096
+	xmssCacheLeafA   = uint32(1 << 15)
+	xmssCacheLeafB   = uint32(1<<15 + 1<<29 + 1<<30)
+	xmssCacheSize    = 14696
+	xmssCacheTopSize = 4096
 )
 
-func pqXMSSPubkey(xmssSeed [32]byte) (pubkey [32]byte, err error) {
+func xmssPubkey(xmssSeed [32]byte) (pubkey [32]byte, err error) {
 	key, err := leanpq.XmssSecretKeyFromSeed(xmssSeed)
 	if err != nil {
 		return pubkey, err
@@ -59,7 +59,7 @@ func pqXMSSPubkey(xmssSeed [32]byte) (pubkey [32]byte, err error) {
 	return key.PublicKey()
 }
 
-func pqXMSSPubkeyAndCache(xmssSeed [32]byte) (pubkey [32]byte, cache []byte, err error) {
+func xmssPubkeyAndCache(xmssSeed [32]byte) (pubkey [32]byte, cache []byte, err error) {
 	key, err := leanpq.XmssSecretKeyFromSeed(xmssSeed)
 	if err != nil {
 		return pubkey, nil, err
@@ -68,34 +68,34 @@ func pqXMSSPubkeyAndCache(xmssSeed [32]byte) (pubkey [32]byte, cache []byte, err
 	if pubkey, err = key.PublicKey(); err != nil {
 		return pubkey, nil, err
 	}
-	if err := key.Prepare(pqXMSSCacheLeafA); err != nil {
+	if err := key.Prepare(xmssCacheLeafA); err != nil {
 		return pubkey, nil, err
 	}
-	if err := key.Prepare(pqXMSSCacheLeafB); err != nil {
+	if err := key.Prepare(xmssCacheLeafB); err != nil {
 		return pubkey, nil, err
 	}
 	if cache, err = key.CacheBytes(); err != nil {
 		return pubkey, nil, err
 	}
-	if len(cache) != pqXMSSCacheSize {
-		return pubkey, nil, fmt.Errorf("tree cache of %d bytes, want %d", len(cache), pqXMSSCacheSize)
+	if len(cache) != xmssCacheSize {
+		return pubkey, nil, fmt.Errorf("tree cache of %d bytes, want %d", len(cache), xmssCacheSize)
 	}
 	return pubkey, cache, nil
 }
 
-func pqRoleName(role uint64) string {
-	if role == pqRoleBuilder {
+func roleName(role uint64) string {
+	if role == RoleBuilder {
 		return "builder"
 	}
 	return "validator"
 }
 
-func pqKeyFileBase(seed []byte, chainID, role uint64) string {
-	hash := sha256.Sum256(append([]byte(pqKeyFileDomain), seed...))
-	return fmt.Sprintf("%s-%d-%s", hex.EncodeToString(hash[:8]), chainID, pqRoleName(role))
+func keyFileBase(seed []byte, chainID, role uint64) string {
+	hash := sha256.Sum256(append([]byte(keyFileDomain), seed...))
+	return fmt.Sprintf("%s-%d-%s", hex.EncodeToString(hash[:8]), chainID, roleName(role))
 }
 
-func pqReadRecord(f *os.File, index uint64, size int) ([]byte, error) {
+func readRecord(f *os.File, index uint64, size int) ([]byte, error) {
 	record := make([]byte, size)
 	n, err := f.ReadAt(record, int64(index)*int64(size))
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -107,7 +107,7 @@ func pqReadRecord(f *os.File, index uint64, size int) ([]byte, error) {
 	return record, nil
 }
 
-type pqKeysConfig struct {
+type keysConfig struct {
 	seed        []byte
 	chainID     uint64
 	role        uint64
@@ -123,10 +123,10 @@ type pqKeysConfig struct {
 	log         func(format string, args ...any)
 }
 
-func pqWriteKeystore(cfg *pqKeysConfig, accountSeed, pubkey [32]byte, account uint64) error {
+func writeKeystore(cfg *keysConfig, accountSeed, pubkey [32]byte, account uint64) error {
 	pubHex := "0x" + hex.EncodeToString(pubkey[:])
-	keyDir := filepath.Join(cfg.outLoc, pqKeysDirName, pubHex)
-	keyPath := filepath.Join(keyDir, pqKeystoreName)
+	keyDir := filepath.Join(cfg.outLoc, keysDirName, pubHex)
+	keyPath := filepath.Join(keyDir, keystoreName)
 	if _, err := os.Stat(keyPath); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
@@ -137,7 +137,7 @@ func pqWriteKeystore(cfg *pqKeysConfig, accountSeed, pubkey [32]byte, account ui
 		return err
 	}
 	passphrase := base64.URLEncoding.EncodeToString(pass[:])
-	keystore, err := newPQKeystore(accountSeed, passphrase, pubkey, pqAccountPath(cfg.chainID, cfg.role, account))
+	keystore, err := newKeystore(accountSeed, passphrase, pubkey, AccountPath(cfg.chainID, cfg.role, account))
 	if err != nil {
 		return err
 	}
@@ -148,23 +148,23 @@ func pqWriteKeystore(cfg *pqKeysConfig, accountSeed, pubkey [32]byte, account ui
 	if err := os.MkdirAll(keyDir, os.ModePerm); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(cfg.outLoc, pqSecretsDirName, pubHex), []byte(passphrase), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.outLoc, secretsDirName, pubHex), []byte(passphrase), 0600); err != nil {
 		return err
 	}
 	return os.WriteFile(keyPath, dat, 0644)
 }
 
-func generatePQKeys(cfg *pqKeysConfig) error {
+func generateKeys(cfg *keysConfig) error {
 	if cfg.accountMax <= cfg.accountMin {
 		return fmt.Errorf("empty account range [%d, %d)", cfg.accountMin, cfg.accountMax)
 	}
-	if _, err := pqAccountSeed(cfg.seed, cfg.chainID, cfg.role, cfg.accountMax-1); err != nil {
+	if _, err := AccountSeed(cfg.seed, cfg.chainID, cfg.role, cfg.accountMax-1); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Join(cfg.outLoc, pqSecretsDirName), os.ModePerm); err != nil {
+	if err := os.MkdirAll(filepath.Join(cfg.outLoc, secretsDirName), os.ModePerm); err != nil {
 		return err
 	}
-	base := filepath.Join(cfg.outLoc, pqKeyFileBase(cfg.seed, cfg.chainID, cfg.role))
+	base := filepath.Join(cfg.outLoc, keyFileBase(cfg.seed, cfg.chainID, cfg.role))
 	keyFile, err := os.OpenFile(base+".bin", os.O_CREATE|os.O_RDWR, 0644)
 	if err != nil {
 		return err
@@ -179,10 +179,10 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 		defer cacheFile.Close()
 	}
 
-	withVRF := cfg.vrf && cfg.role == pqRoleValidator
+	withVRF := cfg.vrf && cfg.role == RoleValidator
 	var work errgroup.Group
 	keys := func() error {
-		return generatePQXMSSKeys(cfg, keyFile, cacheFile)
+		return generateXMSSKeys(cfg, keyFile, cacheFile)
 	}
 	if withVRF && cfg.gpu != nil {
 		work.Go(keys)
@@ -191,14 +191,14 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 	}
 	if withVRF {
 		work.Go(func() error {
-			return generatePQVRFTrees(cfg, keyFile, base+".vrf")
+			return generateVRFTrees(cfg, keyFile, base+".vrf")
 		})
 	}
 	if err := work.Wait(); err != nil {
 		return err
 	}
 
-	size := int64(cfg.accountMax) * pqKeyRecordSize
+	size := int64(cfg.accountMax) * keyRecordSize
 	if info, err := keyFile.Stat(); err != nil {
 		return err
 	} else if info.Size() < size {
@@ -207,7 +207,7 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 	return nil
 }
 
-func generatePQXMSSKeys(cfg *pqKeysConfig, keyFile, cacheFile *os.File) error {
+func generateXMSSKeys(cfg *keysConfig, keyFile, cacheFile *os.File) error {
 	count := cfg.accountMax - cfg.accountMin
 
 	var g errgroup.Group
@@ -215,31 +215,31 @@ func generatePQXMSSKeys(cfg *pqKeysConfig, keyFile, cacheFile *os.File) error {
 	var done atomic.Uint64
 	for account := cfg.accountMin; account < cfg.accountMax; account++ {
 		g.Go(func() error {
-			accountSeed, err := pqAccountSeed(cfg.seed, cfg.chainID, cfg.role, account)
+			accountSeed, err := AccountSeed(cfg.seed, cfg.chainID, cfg.role, account)
 			if err != nil {
 				return err
 			}
-			xmssSeed, err := pqXMSSSeed(accountSeed)
+			xmssSeed, err := XMSSSeed(accountSeed)
 			if err != nil {
 				return err
 			}
 			var pubkey [32]byte
 			if cfg.xmssCache {
 				var cache []byte
-				if pubkey, cache, err = pqXMSSPubkeyAndCache(xmssSeed); err != nil {
+				if pubkey, cache, err = xmssPubkeyAndCache(xmssSeed); err != nil {
 					return err
 				}
-				if _, err := cacheFile.WriteAt(cache, int64(account)*pqXMSSCacheSize); err != nil {
+				if _, err := cacheFile.WriteAt(cache, int64(account)*xmssCacheSize); err != nil {
 					return err
 				}
-			} else if pubkey, err = pqXMSSPubkey(xmssSeed); err != nil {
+			} else if pubkey, err = xmssPubkey(xmssSeed); err != nil {
 				return err
 			}
-			if _, err := keyFile.WriteAt(pubkey[:], int64(account)*pqKeyRecordSize); err != nil {
+			if _, err := keyFile.WriteAt(pubkey[:], int64(account)*keyRecordSize); err != nil {
 				return err
 			}
 			if cfg.keystores {
-				if err := pqWriteKeystore(cfg, accountSeed, pubkey, account); err != nil {
+				if err := writeKeystore(cfg, accountSeed, pubkey, account); err != nil {
 					return err
 				}
 			}
@@ -252,7 +252,7 @@ func generatePQXMSSKeys(cfg *pqKeysConfig, keyFile, cacheFile *os.File) error {
 	return g.Wait()
 }
 
-func generatePQVRFTrees(cfg *pqKeysConfig, keyFile *os.File, vrfPath string) error {
+func generateVRFTrees(cfg *keysConfig, keyFile *os.File, vrfPath string) error {
 	vrfFile, err := os.OpenFile(vrfPath, os.O_CREATE|os.O_RDWR, 0644)
 	if err != nil {
 		return err
@@ -263,30 +263,30 @@ func generatePQVRFTrees(cfg *pqKeysConfig, keyFile *os.File, vrfPath string) err
 	begin := time.Now()
 	hashed := uint64(0)
 	for account := cfg.accountMin; account < cfg.accountMax; account++ {
-		state, err := pqReadRecord(vrfFile, account, stateSize)
+		state, err := readRecord(vrfFile, account, stateSize)
 		if err != nil {
 			return err
 		}
 		if [32]byte(state[:32]) == [32]byte{} {
-			accountSeed, err := pqAccountSeed(cfg.seed, cfg.chainID, cfg.role, account)
+			accountSeed, err := AccountSeed(cfg.seed, cfg.chainID, cfg.role, account)
 			if err != nil {
 				return err
 			}
-			vrfSeed, err := pqVRFSeed(accountSeed)
+			vrfSeed, err := VRFSeed(accountSeed)
 			if err != nil {
 				return err
 			}
 			var root [32]byte
 			var siblings [][32]byte
 			if cfg.gpu != nil {
-				root, siblings, err = pqVRFStateGPU(cfg.gpu, vrfSeed, cfg.vrfDepth)
+				root, siblings, err = vrfStateGPU(cfg.gpu, vrfSeed, cfg.vrfDepth)
 				if err != nil {
 					return fmt.Errorf("failed to hash the VRF tree of account %d on the gpu: %w", account, err)
 				}
 			} else {
-				root, siblings = pqVRFState(vrfSeed, cfg.vrfDepth)
+				root, siblings = vrfState(vrfSeed, cfg.vrfDepth)
 			}
-			state = pqVRFStateRecord(root, siblings)
+			state = vrfStateRecord(root, siblings)
 			if _, err := vrfFile.WriteAt(state, int64(account)*int64(stateSize)); err != nil {
 				return err
 			}
@@ -296,14 +296,14 @@ func generatePQVRFTrees(cfg *pqKeysConfig, keyFile *os.File, vrfPath string) err
 			cfg.log("VRF tree of account %d: root 0x%x, %s per tree, at most %s left for %d accounts",
 				account, root, perKey.Round(10*time.Millisecond), (perKey * time.Duration(left)).Round(time.Second), left)
 		}
-		if _, err := keyFile.WriteAt(state[:32], int64(account)*pqKeyRecordSize+32); err != nil {
+		if _, err := keyFile.WriteAt(state[:32], int64(account)*keyRecordSize+32); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func createPQKeysCmd() *cobra.Command {
+func KeysCmd() *cobra.Command {
 	var accountMin uint64
 	var accountMax uint64
 
@@ -324,9 +324,9 @@ func createPQKeysCmd() *cobra.Command {
 		Short: "Generate the post-quantum keys of a range of accounts: ERC-8519 keystores, leanXMSS public keys, VRF roots and VRF tree states. SLOW: every validator's VRF tree takes minutes.",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, args []string) {
-			checkErr := makeCheckErr(cmd)
+			checkErr := checkErrFor(cmd)
 
-			role, err := pqRoleFromString(roleStr)
+			role, err := RoleFromString(roleStr)
 			checkErr(err, "bad role")
 			if maxParallel <= 0 {
 				checkErr(fmt.Errorf("invalid max-parallel %d", maxParallel), "")
@@ -342,9 +342,9 @@ func createPQKeysCmd() *cobra.Command {
 			}
 
 			var backend gpu.Backend
-			if vrf && role == pqRoleValidator {
-				cmd.PrintErr(pqKeysWarning)
-				backend, err = gpu.Open(gpuChoice, pqVRFGPUSubtreeHeight, logf)
+			if vrf && role == RoleValidator {
+				cmd.PrintErr(keysWarning)
+				backend, err = gpu.Open(gpuChoice, vrfGPUSubtreeHeight, logf)
 				checkErr(err, "failed to open the gpu")
 				if backend != nil {
 					logf("hashing VRF trees on the gpu (%s)", backend.Name())
@@ -353,7 +353,7 @@ func createPQKeysCmd() *cobra.Command {
 				}
 			}
 
-			cfg := &pqKeysConfig{
+			cfg := &keysConfig{
 				seed:        bip39.NewSeed(mnemonic, passphrase),
 				chainID:     chainID,
 				role:        role,
@@ -361,15 +361,15 @@ func createPQKeysCmd() *cobra.Command {
 				accountMax:  accountMax,
 				outLoc:      outputDataPath,
 				vrf:         vrf,
-				vrfDepth:    pqVRFTreeDepth,
+				vrfDepth:    vrfTreeDepth,
 				keystores:   keystores,
 				xmssCache:   xmssCache,
 				maxParallel: maxParallel,
 				gpu:         backend,
 				log:         logf,
 			}
-			checkErr(generatePQKeys(cfg), "failed to generate post-quantum keys")
-			cmd.Println(filepath.Join(outputDataPath, pqKeyFileBase(cfg.seed, chainID, role)) + ".bin")
+			checkErr(generateKeys(cfg), "failed to generate post-quantum keys")
+			cmd.Println(filepath.Join(outputDataPath, keyFileBase(cfg.seed, chainID, role)) + ".bin")
 		},
 	}
 	cmd.Flags().StringVar(&mnemonic, "mnemonic", "", "Mnemonic to derive the post-quantum seeds from.")
@@ -384,7 +384,7 @@ func createPQKeysCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&xmssCache, "xmss-cache", true, "Write the leanXMSS tree cache of every account: its top tree and the two bottom trees it signs in first, which a validator client loads instead of building them.")
 	cmd.Flags().IntVar(&maxParallel, "max-parallel", runtime.NumCPU(), "Configure maximum number of worker routines deriving public keys.")
 	cmd.Flags().StringVar(&gpuChoice, "gpu", "auto", "GPU to hash the VRF trees on: auto (the first of metal and cuda this machine has, else the cpu), metal, cuda or off.")
-	cmd.Flags().IntVar(&pqVRFGPUSubtreeHeight, "gpu-subtree-height", pqVRFGPUSubtreeHeight, "Height of the subtrees each GPU thread hashes on its own, to tune the GPU throughput. 0 is the default of the GPU kind.")
+	cmd.Flags().IntVar(&vrfGPUSubtreeHeight, "gpu-subtree-height", vrfGPUSubtreeHeight, "Height of the subtrees each GPU thread hashes on its own, to tune the GPU throughput. 0 is the default of the GPU kind.")
 	_ = cmd.Flags().MarkHidden("gpu-subtree-height")
 	_ = cmd.MarkFlagRequired("chain-id")
 

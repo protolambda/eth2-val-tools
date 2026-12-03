@@ -1,6 +1,6 @@
 //go:build cgo
 
-package main
+package pq
 
 import (
 	"bytes"
@@ -14,16 +14,16 @@ import (
 	"github.com/protolambda/eth2-val-tools/gpu/cuda"
 )
 
-func TestPQVRFCUDAKernelOnHost(t *testing.T) {
+func TestVRFCUDAKernelOnHost(t *testing.T) {
 	const subtreeHeight = 4
 	backend := cuda.NewHost(subtreeHeight)
 	seed := [32]byte(mustHex(t, "daf88216f203768b2b7f5ad1f660622ceed2a74e2d39c80adba2319fb494b341"))
 	for _, depth := range []int{5, 9, 14} {
-		root, siblings, err := pqVRFStateGPU(backend, seed, depth)
+		root, siblings, err := vrfStateGPU(backend, seed, depth)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantRoot, wantSiblings := pqVRFState(seed, depth)
+		wantRoot, wantSiblings := vrfState(seed, depth)
 		if root != wantRoot {
 			t.Fatalf("depth %d: kernel root %x, cpu root %x", depth, root, wantRoot)
 		}
@@ -35,19 +35,19 @@ func TestPQVRFCUDAKernelOnHost(t *testing.T) {
 	}
 }
 
-func TestGeneratePQKeysWithGPU(t *testing.T) {
-	seed := bip39.NewSeed(pqTestMnemonic, "TREZOR")
+func TestGenerateKeysWithGPU(t *testing.T) {
+	seed := bip39.NewSeed(testMnemonic, "TREZOR")
 	run := func(backend gpu.Backend) (keys, states []byte) {
 		out := t.TempDir()
-		cfg := &pqKeysConfig{
-			seed: seed, chainID: 1, role: pqRoleValidator, accountMin: 1, accountMax: 4,
+		cfg := &keysConfig{
+			seed: seed, chainID: 1, role: RoleValidator, accountMin: 1, accountMax: 4,
 			outLoc: out, vrf: true, vrfDepth: 8, gpu: backend, maxParallel: 2,
 			log: func(string, ...any) {},
 		}
-		if err := generatePQKeys(cfg); err != nil {
+		if err := generateKeys(cfg); err != nil {
 			t.Fatal(err)
 		}
-		base := filepath.Join(out, pqKeyFileBase(seed, 1, pqRoleValidator))
+		base := filepath.Join(out, keyFileBase(seed, 1, RoleValidator))
 		keys, err := os.ReadFile(base + ".bin")
 		if err != nil {
 			t.Fatal(err)

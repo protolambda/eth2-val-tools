@@ -1,4 +1,4 @@
-package main
+package pq
 
 import (
 	"crypto/hkdf"
@@ -17,22 +17,22 @@ import (
 )
 
 const (
-	pqMasterKeyDomain = "Ethereum PQ seed"
-	pqPurpose         = 5326
-	pqCoinType        = 3600
-	pqHardenedOffset  = uint64(1) << 31
-	pqRoleValidator   = 0
-	pqRoleBuilder     = 1
-	pqXMSSSeedInfo    = "leanXMSS key"
-	pqVRFSeedInfo     = "VRF key"
+	masterKeyDomain = "Ethereum PQ seed"
+	purpose         = 5326
+	coinType        = 3600
+	hardenedOffset  = uint64(1) << 31
+	RoleValidator   = 0
+	RoleBuilder     = 1
+	xmssSeedInfo    = "leanXMSS key"
+	vrfSeedInfo     = "VRF key"
 )
 
-type pqNode struct {
+type node struct {
 	key       [32]byte
 	chainCode [32]byte
 }
 
-func pqNodeFromHMAC(key []byte, data []byte) (out pqNode) {
+func nodeFromHMAC(key []byte, data []byte) (out node) {
 	h := hmac.New(sha512.New, key)
 	h.Write(data)
 	i := h.Sum(nil)
@@ -41,40 +41,40 @@ func pqNodeFromHMAC(key []byte, data []byte) (out pqNode) {
 	return out
 }
 
-func pqMasterNode(seed []byte) (pqNode, error) {
+func masterNode(seed []byte) (node, error) {
 	if len(seed) < 16 || len(seed) > 64 {
-		return pqNode{}, fmt.Errorf("seed must be 16 to 64 bytes, got %d", len(seed))
+		return node{}, fmt.Errorf("seed must be 16 to 64 bytes, got %d", len(seed))
 	}
-	return pqNodeFromHMAC([]byte(pqMasterKeyDomain), seed), nil
+	return nodeFromHMAC([]byte(masterKeyDomain), seed), nil
 }
 
-func (n pqNode) child(index uint64) (pqNode, error) {
-	if index >= pqHardenedOffset {
-		return pqNode{}, fmt.Errorf("index %d out of range [0, %d)", index, pqHardenedOffset)
+func (n node) child(index uint64) (node, error) {
+	if index >= hardenedOffset {
+		return node{}, fmt.Errorf("index %d out of range [0, %d)", index, hardenedOffset)
 	}
 	data := make([]byte, 0, 37)
 	data = append(data, 0x00)
 	data = append(data, n.key[:]...)
-	data = binary.BigEndian.AppendUint32(data, uint32(index+pqHardenedOffset))
-	return pqNodeFromHMAC(n.chainCode[:], data), nil
+	data = binary.BigEndian.AppendUint32(data, uint32(index+hardenedOffset))
+	return nodeFromHMAC(n.chainCode[:], data), nil
 }
 
-func pqAccountPath(chainID, role, account uint64) string {
-	return fmt.Sprintf("m/%d/%d/%d/%d/%d", pqPurpose, pqCoinType, chainID, role, account)
+func AccountPath(chainID, role, account uint64) string {
+	return fmt.Sprintf("m/%d/%d/%d/%d/%d", purpose, coinType, chainID, role, account)
 }
 
-func pqAccountSeed(seed []byte, chainID, role, account uint64) ([32]byte, error) {
-	if chainID < 1 || chainID >= pqHardenedOffset {
-		return [32]byte{}, fmt.Errorf("chain ID %d out of range [1, %d)", chainID, pqHardenedOffset)
+func AccountSeed(seed []byte, chainID, role, account uint64) ([32]byte, error) {
+	if chainID < 1 || chainID >= hardenedOffset {
+		return [32]byte{}, fmt.Errorf("chain ID %d out of range [1, %d)", chainID, hardenedOffset)
 	}
-	if role != pqRoleValidator && role != pqRoleBuilder {
+	if role != RoleValidator && role != RoleBuilder {
 		return [32]byte{}, fmt.Errorf("unsupported role %d", role)
 	}
-	node, err := pqMasterNode(seed)
+	node, err := masterNode(seed)
 	if err != nil {
 		return [32]byte{}, err
 	}
-	for _, index := range []uint64{pqPurpose, pqCoinType, chainID, role, account} {
+	for _, index := range []uint64{purpose, coinType, chainID, role, account} {
 		node, err = node.child(index)
 		if err != nil {
 			return [32]byte{}, err
@@ -83,7 +83,7 @@ func pqAccountSeed(seed []byte, chainID, role, account uint64) ([32]byte, error)
 	return node.key, nil
 }
 
-func pqExpandSeed(accountSeed [32]byte, info string) (out [32]byte, err error) {
+func expandSeed(accountSeed [32]byte, info string) (out [32]byte, err error) {
 	b, err := hkdf.Expand(sha256.New, accountSeed[:], info, 32)
 	if err != nil {
 		return out, err
@@ -92,33 +92,33 @@ func pqExpandSeed(accountSeed [32]byte, info string) (out [32]byte, err error) {
 	return out, nil
 }
 
-func pqXMSSSeed(accountSeed [32]byte) ([32]byte, error) {
-	return pqExpandSeed(accountSeed, pqXMSSSeedInfo)
+func XMSSSeed(accountSeed [32]byte) ([32]byte, error) {
+	return expandSeed(accountSeed, xmssSeedInfo)
 }
 
-func pqVRFSeed(accountSeed [32]byte) ([32]byte, error) {
-	return pqExpandSeed(accountSeed, pqVRFSeedInfo)
+func VRFSeed(accountSeed [32]byte) ([32]byte, error) {
+	return expandSeed(accountSeed, vrfSeedInfo)
 }
 
-func pqRoleFromString(role string) (uint64, error) {
+func RoleFromString(role string) (uint64, error) {
 	switch role {
 	case "validator":
-		return pqRoleValidator, nil
+		return RoleValidator, nil
 	case "builder":
-		return pqRoleBuilder, nil
+		return RoleBuilder, nil
 	default:
 		return 0, fmt.Errorf("unknown role %q, expected validator or builder", role)
 	}
 }
 
-type pqSeedsOutput struct {
+type seedsOutput struct {
 	Path        string `json:"path"`
 	AccountSeed string `json:"account_seed"`
 	XMSSSeed    string `json:"xmss_seed"`
 	VRFSeed     string `json:"vrf_seed,omitempty"`
 }
 
-func createPQSeedsCmd() *cobra.Command {
+func SeedsCmd() *cobra.Command {
 	var accountMin uint64
 	var accountMax uint64
 
@@ -134,9 +134,9 @@ func createPQSeedsCmd() *cobra.Command {
 		Short: "Derive ERC-8517 post-quantum seeds (account seed, leanXMSS seed, VRF seed) for the given range of accounts. 1 json-encoded entry per line.",
 		Args:  cobra.NoArgs,
 		Run: func(cmd *cobra.Command, args []string) {
-			checkErr := makeCheckErr(cmd)
+			checkErr := checkErrFor(cmd)
 
-			role, err := pqRoleFromString(roleStr)
+			role, err := RoleFromString(roleStr)
 			checkErr(err, "bad role")
 
 			mnemonic = strings.TrimSpace(mnemonic)
@@ -149,19 +149,19 @@ func createPQSeedsCmd() *cobra.Command {
 				cmd.Println("[")
 			}
 			for i := accountMin; i < accountMax; i++ {
-				path := pqAccountPath(chainID, role, i)
-				accountSeed, err := pqAccountSeed(seed, chainID, role, i)
+				path := AccountPath(chainID, role, i)
+				accountSeed, err := AccountSeed(seed, chainID, role, i)
 				checkErr(err, fmt.Sprintf("failed to derive account seed for path %q", path))
-				xmssSeed, err := pqXMSSSeed(accountSeed)
+				xmssSeed, err := XMSSSeed(accountSeed)
 				checkErr(err, fmt.Sprintf("failed to derive leanXMSS seed for path %q", path))
 
-				entry := pqSeedsOutput{
+				entry := seedsOutput{
 					Path:        path,
 					AccountSeed: "0x" + hex.EncodeToString(accountSeed[:]),
 					XMSSSeed:    "0x" + hex.EncodeToString(xmssSeed[:]),
 				}
-				if role == pqRoleValidator {
-					vrfSeed, err := pqVRFSeed(accountSeed)
+				if role == RoleValidator {
+					vrfSeed, err := VRFSeed(accountSeed)
 					checkErr(err, fmt.Sprintf("failed to derive VRF seed for path %q", path))
 					entry.VRFSeed = "0x" + hex.EncodeToString(vrfSeed[:])
 				}

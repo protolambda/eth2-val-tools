@@ -1,6 +1,6 @@
 //go:build linux && cgo
 
-package main
+package pq
 
 import (
 	"testing"
@@ -8,7 +8,7 @@ import (
 	"github.com/protolambda/eth2-val-tools/gpu/cuda"
 )
 
-func TestPQVRFCUDA(t *testing.T) {
+func TestVRFCUDA(t *testing.T) {
 	const subtreeHeight = 4
 	backend, err := cuda.Open(subtreeHeight)
 	if err != nil {
@@ -16,11 +16,11 @@ func TestPQVRFCUDA(t *testing.T) {
 	}
 	seed := [32]byte(mustHex(t, "daf88216f203768b2b7f5ad1f660622ceed2a74e2d39c80adba2319fb494b341"))
 	for _, depth := range []int{5, 9, 14} {
-		root, siblings, err := pqVRFStateGPU(backend, seed, depth)
+		root, siblings, err := vrfStateGPU(backend, seed, depth)
 		if err != nil {
 			t.Fatal(err)
 		}
-		wantRoot, wantSiblings := pqVRFState(seed, depth)
+		wantRoot, wantSiblings := vrfState(seed, depth)
 		if root != wantRoot {
 			t.Fatalf("depth %d: gpu root %x, cpu root %x", depth, root, wantRoot)
 		}
