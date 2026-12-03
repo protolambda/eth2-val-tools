@@ -191,7 +191,7 @@ func decryptPQKeystore(data []byte, password []byte) (accountSeed [32]byte, err 
 	return accountSeed, nil
 }
 
-func newPQKeystore(accountSeed [32]byte, password string, insecure bool, pubkey [32]byte, path string) (*pqKeystore, error) {
+func newPQKeystore(accountSeed [32]byte, password string, pubkey [32]byte, path string) (*pqKeystore, error) {
 	var salt [32]byte
 	if _, err := rand.Read(salt[:]); err != nil {
 		return nil, err
@@ -200,13 +200,9 @@ func newPQKeystore(accountSeed [32]byte, password string, insecure bool, pubkey 
 	if _, err := rand.Read(iv[:]); err != nil {
 		return nil, err
 	}
-	c := 262144
-	if insecure {
-		c = 2
-	}
 	kdf := pqKeystoreModule{
 		Function: "pbkdf2",
-		Params:   map[string]any{"dklen": pqKeystoreDKLen, "c": c, "prf": "hmac-sha256", "salt": hex.EncodeToString(salt[:])},
+		Params:   map[string]any{"dklen": pqKeystoreDKLen, "c": 262144, "prf": "hmac-sha256", "salt": hex.EncodeToString(salt[:])},
 		Message:  "",
 	}
 	return encryptPQKeystore(accountSeed, []byte(password), kdf, iv[:], pubkey, path, uuid.New(), "0x"+hex.EncodeToString(pubkey[:]))

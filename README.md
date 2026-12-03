@@ -184,6 +184,16 @@ The VRF trees are hashed on a GPU when the machine has one, about 1 second per v
 - Metal needs a macOS build with cgo, which is what `go build` gives on a Mac with the Xcode command line tools.
 - CUDA needs a Linux build with cgo, the NVIDIA driver (`libcuda.so.1`) and the CUDA runtime compiler (`libnvrtc.so`, part of the CUDA toolkit and of the `nvidia/cuda` runtime images) on the machine. Both are loaded when the tool runs: the same binary uses the CPU where they are missing.
 
+Approximate times for 10,000 validators, from runs of 64 to 256 accounts:
+
+| Machine | Public keys | Public keys and tree caches | VRF trees | Total |
+| --- | --- | --- | --- | --- |
+| 32 threads (Ryzen 9 9950X3D), NVIDIA RTX 5090 | 3 min | 9 min | 2.9 h (1.03 s each) | 3 h |
+| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 20 h (7 s each) | 21 h |
+| 18 cores (Apple M5 Max), CPU only | 25 min | 1.3 h | 13.5 days (2 min each) | 2 weeks |
+
+The public keys and tree caches are built first, on the CPU, then the VRF trees one after the other. Writing the keystores adds less than a minute.
+
 Written to `--out-loc`, with `<name>` being `<mnemonic fingerprint>-<chain_id>-<role>` and the fingerprint the first 8 bytes of `sha256("leanxmss-erc8517-keys" | BIP-39 seed)` in hex:
 - `keys/0x<pubkey>/voting-keystore.json`: the [ERC-8519](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8519.md) keystore of the account seed, and `secrets/0x<pubkey>`: its password
 - `<name>.bin`: 64 bytes per account, at offset `64 * account`: the leanXMSS public key, then the VRF root (zero for builders). This is the layout of the key cache of `eth-beacon-genesis`
@@ -202,7 +212,6 @@ Flags:
       --chain-id uint       EIP-155 chain ID (DEPOSIT_CHAIN_ID) of the network the keys are used on, e.g. 1 for mainnet.
       --gpu string          GPU to hash the VRF trees on: auto (the first of metal and cuda this machine has, else the cpu), metal, cuda or off. (default "auto")
   -h, --help                help for pq-keys
-      --insecure            Enable to output insecure keystores (faster generation, ONLY for ephemeral private testnets
       --keystores           Write an ERC-8519 keystore and its password for every account. (default true)
       --max-parallel int    Configure maximum number of worker routines deriving public keys.
       --mnemonic string     Mnemonic to derive the post-quantum seeds from.

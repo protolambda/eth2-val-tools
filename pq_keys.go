@@ -117,7 +117,6 @@ type pqKeysConfig struct {
 	gpu         pqVRFGPU
 	keystores   bool
 	xmssCache   bool
-	insecure    bool
 	maxParallel int
 	log         func(format string, args ...any)
 }
@@ -136,7 +135,7 @@ func pqWriteKeystore(cfg *pqKeysConfig, accountSeed, pubkey [32]byte, account ui
 		return err
 	}
 	passphrase := base64.URLEncoding.EncodeToString(pass[:])
-	keystore, err := newPQKeystore(accountSeed, passphrase, cfg.insecure, pubkey, pqAccountPath(cfg.chainID, cfg.role, account))
+	keystore, err := newPQKeystore(accountSeed, passphrase, pubkey, pqAccountPath(cfg.chainID, cfg.role, account))
 	if err != nil {
 		return err
 	}
@@ -291,7 +290,6 @@ func createPQKeysCmd() *cobra.Command {
 	var vrf bool
 	var keystores bool
 	var xmssCache bool
-	var insecure bool
 	var maxParallel int
 	var gpuChoice string
 
@@ -340,7 +338,6 @@ func createPQKeysCmd() *cobra.Command {
 				vrfDepth:    pqVRFTreeDepth,
 				keystores:   keystores,
 				xmssCache:   xmssCache,
-				insecure:    insecure,
 				maxParallel: maxParallel,
 				gpu:         gpu,
 				log:         logf,
@@ -359,7 +356,6 @@ func createPQKeysCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&vrf, "vrf", true, "Hash the VRF tree of every validator, for its VRF root and its VRF tree state. Disable to only get public keys and keystores.")
 	cmd.Flags().BoolVar(&keystores, "keystores", true, "Write an ERC-8519 keystore and its password for every account.")
 	cmd.Flags().BoolVar(&xmssCache, "xmss-cache", true, "Write the leanXMSS tree cache of every account: its top tree and the two bottom trees it signs in first, which a validator client loads instead of building them.")
-	cmd.Flags().BoolVar(&insecure, "insecure", false, "Enable to output insecure keystores (faster generation, ONLY for ephemeral private testnets")
 	cmd.Flags().IntVar(&maxParallel, "max-parallel", runtime.NumCPU(), "Configure maximum number of worker routines deriving public keys.")
 	cmd.Flags().StringVar(&gpuChoice, "gpu", "auto", "GPU to hash the VRF trees on: auto (the first of metal and cuda this machine has, else the cpu), metal, cuda or off.")
 	cmd.Flags().IntVar(&pqVRFGPUSubtreeHeight, "gpu-subtree-height", pqVRFGPUSubtreeHeight, "Height of the subtrees each GPU thread hashes on its own, to tune the GPU throughput. 0 is the default of the GPU kind.")

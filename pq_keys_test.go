@@ -118,7 +118,7 @@ func TestGeneratePQKeys(t *testing.T) {
 	out := t.TempDir()
 	cfg := &pqKeysConfig{
 		seed: seed, chainID: 1, role: pqRoleValidator, accountMin: 0, accountMax: 2,
-		outLoc: out, vrf: true, vrfDepth: 8, keystores: true, xmssCache: true, insecure: true, maxParallel: 2,
+		outLoc: out, vrf: true, vrfDepth: 8, keystores: true, xmssCache: true, maxParallel: 2,
 		log: func(string, ...any) {},
 	}
 	if err := generatePQKeys(cfg); err != nil {
