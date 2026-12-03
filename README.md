@@ -147,6 +147,88 @@ Example, list pubkeys (for a random new mnemonic), account range `[42, 123)`:
 eth2-val-tools pubkeys --validators-mnemonic="$(eth2-val-tools mnemonic)" --source-min=42 --source-max=123
 ```
 
+### `pq-seeds`
+
+Derives the post-quantum seeds of validators or builders from a mnemonic, following [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md).
+The account seed is the key at path `m/5326/3600/<chain_id>/<role>/<account>`, the leanXMSS seed and the VRF seed are expanded from it. Builders have no VRF seed.
+
+```
+Derive ERC-8517 post-quantum seeds (account seed, leanXMSS seed, VRF seed) for the given range of accounts. 1 json-encoded entry per line.
+
+Usage:
+  eth2-val-tools pq-seeds [flags]
+
+Flags:
+      --as-json-list        If the json datas should be wrapped with brackets and separated with commas, like a json list.
+      --chain-id uint       EIP-155 chain ID (DEPOSIT_CHAIN_ID) of the network the keys are used on, e.g. 1 for mainnet.
+  -h, --help                help for pq-seeds
+      --mnemonic string     Mnemonic to derive the post-quantum seeds from.
+      --passphrase string   Optional BIP-39 passphrase of the mnemonic.
+      --role string         Role of the accounts: validator or builder. Builders have no VRF seed. (default "validator")
+      --source-max uint     Maximum account index in HD path range (excl.)
+      --source-min uint     Minimum account index in HD path range (incl.)
+```
+
+Example, validator seeds on Hoodi, account range `[0, 2)`:
+```shell script
+eth2-val-tools pq-seeds --mnemonic="$(eth2-val-tools mnemonic)" --chain-id=560048 --source-min=0 --source-max=2
+```
+
+### `pq-keys`
+
+Generates everything a post-quantum network needs for a range of accounts of a mnemonic, with the seeds of [ERC-8517](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8517.md).
+
+**This is slow.** Every validator has a VRF tree of `2^31` leaves, which takes `3 * 2^31` (6.4 billion) hashes, two per leaf and one per inner node: minutes per validator on all cores of a fast machine, hours for a few hundred validators. Generate the keys of a network once, ahead of time, and hand the files to the tools that need them. A run that is stopped can be started again with the same `--out-loc`: finished VRF trees and keystores are kept. `--vrf=false` skips the VRF trees.
+
+The VRF trees are hashed on a GPU when the machine has one, about 1 second per validator on an NVIDIA RTX 5090 and 5 to 7 seconds on an Apple M5 Max, against about 2 minutes on the CPU cores of the latter. `--gpu` is `auto` by default: Metal on macOS, CUDA on Linux, else the CPU. Each tree hashed on a GPU is checked against the CPU for its first subtree and its root.
+- Metal needs a macOS build with cgo, which is what `go build` gives on a Mac with the Xcode command line tools.
+- CUDA needs a Linux build with cgo and the NVIDIA driver (`libcuda.so.1`), which is loaded when the tool runs: the same binary uses the CPU where it is missing. In a container, the NVIDIA container toolkit provides the driver: `docker run --gpus all`. The kernel is shipped compiled, in `gpu/cuda/kernel.ptx`: after a change to `gpu/cuda/kernel.cu`, build it again with `nvcc -ptx -O3 gpu/cuda/kernel.cu -o gpu/cuda/kernel.ptx`.
+
+Approximate times for 10,000 validators, from runs of 64 to 256 accounts:
+
+| Machine | Public keys | Public keys and tree caches | VRF trees | Total |
+| --- | --- | --- | --- | --- |
+| 32 threads (Ryzen 9 9950X3D), NVIDIA RTX 5090 | 3 min | 9 min | 2.9 h (1.03 s each) | 2.9 h |
+| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 14 to 20 h (5 to 7 s each) | 14 to 20 h |
+| 18 cores (Apple M5 Max), CPU only | 25 min | 1.3 h | 13.5 days (2 min each) | 2 weeks |
+
+With a GPU, the public keys and tree caches are built on the CPU while the GPU hashes the VRF trees, so a run takes as long as the VRF trees. Without one, they are built first, then the VRF trees one after the other. Writing the keystores adds less than a minute.
+
+Written to `--out-loc`, with `<name>` being `<mnemonic fingerprint>-<chain_id>-<role>` and the fingerprint the first 8 bytes of `sha256("leanxmss-erc8517-keys" | BIP-39 seed)` in hex:
+- `keys/0x<pubkey>/voting-keystore.json`: the [ERC-8519](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8519.md) keystore of the account seed, and `secrets/0x<pubkey>`: its password
+- `<name>.bin`: 64 bytes per account, at offset `64 * account`: the leanXMSS public key, then the VRF root (zero for builders). This is the layout of the key cache of `eth-beacon-genesis`
+- `<name>.vrf`, validators only: 1028 bytes per account, at offset `1028 * account`: the VRF root, 4 zero bytes, then the 31 siblings of leaf 0 from the bottom up, the state a validator client starts from at slot 0
+- `<name>.xmss`: 14696 bytes per account, at offset `14696 * account`: the leanXMSS tree cache of the key as leanVM's `CacheBytes` returns it, with the top tree and the bottom trees of leaves `2^15` and `2^15 + 2^29 + 2^30`, which a validator client loads instead of building the trees
+
+leanXMSS keys and tree caches come from the [leanVM Go bindings](https://github.com/leanEthereum/leanVM/tree/main/bindings/go), which need cgo.
+
+```
+Generate the post-quantum keys of a range of accounts: ERC-8519 keystores, leanXMSS public keys, VRF roots and VRF tree states. SLOW: every validator's VRF tree takes minutes.
+
+Usage:
+  eth2-val-tools pq-keys [flags]
+
+Flags:
+      --chain-id uint       EIP-155 chain ID (DEPOSIT_CHAIN_ID) of the network the keys are used on, e.g. 1 for mainnet.
+      --gpu string          GPU to hash the VRF trees on: auto (the first of metal and cuda this machine has, else the cpu), metal, cuda or off. (default "auto")
+  -h, --help                help for pq-keys
+      --keystores           Write an ERC-8519 keystore and its password for every account. (default true)
+      --max-parallel int    Configure maximum number of worker routines deriving public keys.
+      --mnemonic string     Mnemonic to derive the post-quantum seeds from.
+      --out-loc string      Path of the output data: the key files, and the keys and secrets dirs of the keystores. An existing output is completed, not overwritten. (default "assigned_data")
+      --passphrase string   Optional BIP-39 passphrase of the mnemonic.
+      --role string         Role of the accounts: validator or builder. Builders have no VRF tree. (default "validator")
+      --source-max uint     Maximum account index in HD path range (excl.)
+      --source-min uint     Minimum account index in HD path range (incl.)
+      --xmss-cache          Write the leanXMSS tree cache of every account: its top tree and the two bottom trees it signs in first, which a validator client loads instead of building them. (default true)
+      --vrf                 Hash the VRF tree of every validator, for its VRF root and its VRF tree state. Disable to only get public keys and keystores. (default true)
+```
+
+Example, the first 4 validators of a mnemonic on Hoodi:
+```shell script
+eth2-val-tools pq-keys --mnemonic="$(eth2-val-tools mnemonic)" --chain-id=560048 --source-min=0 --source-max=4 --out-loc=pq_keys
+```
+
 ## Output
 
 Eth2 clients structure their validators differently, but this tool outputs all the required data for each of them.
