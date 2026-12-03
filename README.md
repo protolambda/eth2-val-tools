@@ -188,11 +188,11 @@ Approximate times for 10,000 validators, from runs of 64 to 256 accounts:
 
 | Machine | Public keys | Public keys and tree caches | VRF trees | Total |
 | --- | --- | --- | --- | --- |
-| 32 threads (Ryzen 9 9950X3D), NVIDIA RTX 5090 | 3 min | 9 min | 2.9 h (1.03 s each) | 3 h |
-| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 20 h (7 s each) | 21 h |
+| 32 threads (Ryzen 9 9950X3D), NVIDIA RTX 5090 | 3 min | 9 min | 2.9 h (1.03 s each) | 2.9 h |
+| 18 cores (Apple M5 Max), its GPU | 25 min | 1.3 h | 20 h (7 s each) | 20 h |
 | 18 cores (Apple M5 Max), CPU only | 25 min | 1.3 h | 13.5 days (2 min each) | 2 weeks |
 
-The public keys and tree caches are built first, on the CPU, then the VRF trees one after the other. Writing the keystores adds less than a minute.
+With a GPU, the public keys and tree caches are built on the CPU while the GPU hashes the VRF trees, so a run takes as long as the VRF trees. Without one, they are built first, then the VRF trees one after the other. Writing the keystores adds less than a minute.
 
 Written to `--out-loc`, with `<name>` being `<mnemonic fingerprint>-<chain_id>-<role>` and the fingerprint the first 8 bytes of `sha256("leanxmss-erc8517-keys" | BIP-39 seed)` in hex:
 - `keys/0x<pubkey>/voting-keystore.json`: the [ERC-8519](https://github.com/ethereum/ERCs/blob/master/ERCS/erc-8519.md) keystore of the account seed, and `secrets/0x<pubkey>`: its password

@@ -2,7 +2,14 @@
 
 package main
 
-import "testing"
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/tyler-smith/go-bip39"
+)
 
 func TestPQVRFCUDAKernelOnHost(t *testing.T) {
 	const subtreeHeight = 4
@@ -22,5 +29,38 @@ func TestPQVRFCUDAKernelOnHost(t *testing.T) {
 				t.Fatalf("depth %d: sibling %d differs", depth, i)
 			}
 		}
+	}
+}
+
+func TestGeneratePQKeysWithGPU(t *testing.T) {
+	seed := bip39.NewSeed(pqTestMnemonic, "TREZOR")
+	run := func(gpu pqVRFGPU) (keys, states []byte) {
+		out := t.TempDir()
+		cfg := &pqKeysConfig{
+			seed: seed, chainID: 1, role: pqRoleValidator, accountMin: 1, accountMax: 4,
+			outLoc: out, vrf: true, vrfDepth: 8, gpu: gpu, maxParallel: 2,
+			log: func(string, ...any) {},
+		}
+		if err := generatePQKeys(cfg); err != nil {
+			t.Fatal(err)
+		}
+		base := filepath.Join(out, pqKeyFileBase(seed, 1, pqRoleValidator))
+		keys, err := os.ReadFile(base + ".bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		states, err = os.ReadFile(base + ".vrf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys, states
+	}
+	gpuKeys, gpuStates := run(&pqVRFCUDAHost{subtreeHeight: 4})
+	cpuKeys, cpuStates := run(nil)
+	if len(gpuKeys) != 4*64 || !bytes.Equal(gpuKeys, cpuKeys) || !bytes.Equal(gpuStates, cpuStates) {
+		t.Fatal("keys generated next to the gpu differ from those generated on the cpu")
+	}
+	if bytes.Equal(gpuKeys[64:96], make([]byte, 32)) || bytes.Equal(gpuKeys[96:128], make([]byte, 32)) {
+		t.Fatal("expected a public key and a vrf root for account 1")
 	}
 }

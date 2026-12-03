@@ -177,8 +177,36 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 		defer cacheFile.Close()
 	}
 
+	withVRF := cfg.vrf && cfg.role == pqRoleValidator
+	var work errgroup.Group
+	keys := func() error {
+		return generatePQXMSSKeys(cfg, keyFile, cacheFile)
+	}
+	if withVRF && cfg.gpu != nil {
+		work.Go(keys)
+	} else if err := keys(); err != nil {
+		return err
+	}
+	if withVRF {
+		work.Go(func() error {
+			return generatePQVRFTrees(cfg, keyFile, base+".vrf")
+		})
+	}
+	if err := work.Wait(); err != nil {
+		return err
+	}
+
+	size := int64(cfg.accountMax) * pqKeyRecordSize
+	if info, err := keyFile.Stat(); err != nil {
+		return err
+	} else if info.Size() < size {
+		return keyFile.Truncate(size)
+	}
+	return nil
+}
+
+func generatePQXMSSKeys(cfg *pqKeysConfig, keyFile, cacheFile *os.File) error {
 	count := cfg.accountMax - cfg.accountMin
-	vrfSeeds := make([][32]byte, count)
 
 	var g errgroup.Group
 	g.SetLimit(cfg.maxParallel)
@@ -193,9 +221,6 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 			if err != nil {
 				return err
 			}
-			if vrfSeeds[account-cfg.accountMin], err = pqVRFSeed(accountSeed); err != nil {
-				return err
-			}
 			var pubkey [32]byte
 			if cfg.xmssCache {
 				var cache []byte
@@ -208,12 +233,7 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 			} else if pubkey, err = pqXMSSPubkey(xmssSeed); err != nil {
 				return err
 			}
-			record, err := pqReadRecord(keyFile, account, pqKeyRecordSize)
-			if err != nil {
-				return err
-			}
-			copy(record, pubkey[:])
-			if _, err := keyFile.WriteAt(record, int64(account)*pqKeyRecordSize); err != nil {
+			if _, err := keyFile.WriteAt(pubkey[:], int64(account)*pqKeyRecordSize); err != nil {
 				return err
 			}
 			if cfg.keystores {
@@ -227,15 +247,11 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 			return nil
 		})
 	}
-	if err := g.Wait(); err != nil {
-		return err
-	}
+	return g.Wait()
+}
 
-	if !cfg.vrf || cfg.role != pqRoleValidator {
-		return nil
-	}
-
-	vrfFile, err := os.OpenFile(base+".vrf", os.O_CREATE|os.O_RDWR, 0644)
+func generatePQVRFTrees(cfg *pqKeysConfig, keyFile *os.File, vrfPath string) error {
+	vrfFile, err := os.OpenFile(vrfPath, os.O_CREATE|os.O_RDWR, 0644)
 	if err != nil {
 		return err
 	}
@@ -250,15 +266,23 @@ func generatePQKeys(cfg *pqKeysConfig) error {
 			return err
 		}
 		if [32]byte(state[:32]) == [32]byte{} {
+			accountSeed, err := pqAccountSeed(cfg.seed, cfg.chainID, cfg.role, account)
+			if err != nil {
+				return err
+			}
+			vrfSeed, err := pqVRFSeed(accountSeed)
+			if err != nil {
+				return err
+			}
 			var root [32]byte
 			var siblings [][32]byte
 			if cfg.gpu != nil {
-				root, siblings, err = pqVRFStateGPU(cfg.gpu, vrfSeeds[account-cfg.accountMin], cfg.vrfDepth)
+				root, siblings, err = pqVRFStateGPU(cfg.gpu, vrfSeed, cfg.vrfDepth)
 				if err != nil {
 					return fmt.Errorf("failed to hash the VRF tree of account %d on the gpu: %w", account, err)
 				}
 			} else {
-				root, siblings = pqVRFState(vrfSeeds[account-cfg.accountMin], cfg.vrfDepth)
+				root, siblings = pqVRFState(vrfSeed, cfg.vrfDepth)
 			}
 			state = pqVRFStateRecord(root, siblings)
 			if _, err := vrfFile.WriteAt(state, int64(account)*int64(stateSize)); err != nil {
