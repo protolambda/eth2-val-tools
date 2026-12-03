@@ -10,7 +10,6 @@ typedef u64 CUdeviceptr;
 typedef void *CUcontext;
 typedef void *CUmodule;
 typedef void *CUfunction;
-typedef void *nvrtcProgram;
 
 static int (*cuInit)(unsigned int);
 static int (*cuDeviceGetCount)(int *);
@@ -27,14 +26,6 @@ static int (*cuMemcpyHtoD)(CUdeviceptr, const void *, size_t);
 static int (*cuMemcpyDtoH)(void *, CUdeviceptr, size_t);
 static int (*cuLaunchKernel)(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int,
                              unsigned int, void *, void **, void **);
-
-static int (*nvrtcCreateProgram)(nvrtcProgram *, const char *, const char *, int, const char *const *, const char *const *);
-static int (*nvrtcCompileProgram)(nvrtcProgram, int, const char *const *);
-static int (*nvrtcGetPTXSize)(nvrtcProgram, size_t *);
-static int (*nvrtcGetPTX)(nvrtcProgram, char *);
-static int (*nvrtcGetProgramLogSize)(nvrtcProgram, size_t *);
-static int (*nvrtcGetProgramLog)(nvrtcProgram, char *);
-static int (*nvrtcDestroyProgram)(nvrtcProgram *);
 
 static CUcontext context;
 static CUfunction subtree_fn;
@@ -62,13 +53,10 @@ static void *open_first(const char *const *names) {
         if (var == NULL) return fail(err, err_len, "missing " symbol, 0); \
     } while (0)
 
-int pqvrf_cuda_init(const char *source, char *name, int name_len, char *err, int err_len) {
+int pqvrf_cuda_init(const char *ptx, char *name, int name_len, char *err, int err_len) {
     const char *const cuda_names[] = {"libcuda.so.1", "libcuda.so", NULL};
     void *cuda = open_first(cuda_names);
     if (cuda == NULL) return fail(err, err_len, "no nvidia driver: libcuda.so.1 not found", 0);
-    const char *const nvrtc_names[] = {"libnvrtc.so", "libnvrtc.so.13", "libnvrtc.so.12", "libnvrtc.so.11.2", "libnvrtc.so.11", NULL};
-    void *nvrtc = open_first(nvrtc_names);
-    if (nvrtc == NULL) return fail(err, err_len, "nvidia driver found, but not the cuda runtime compiler: libnvrtc.so not found", 0);
 
     LOAD(cuda, cuInit, "cuInit");
     LOAD(cuda, cuDeviceGetCount, "cuDeviceGetCount");
@@ -84,13 +72,6 @@ int pqvrf_cuda_init(const char *source, char *name, int name_len, char *err, int
     LOAD(cuda, cuMemcpyHtoD, "cuMemcpyHtoD_v2");
     LOAD(cuda, cuMemcpyDtoH, "cuMemcpyDtoH_v2");
     LOAD(cuda, cuLaunchKernel, "cuLaunchKernel");
-    LOAD(nvrtc, nvrtcCreateProgram, "nvrtcCreateProgram");
-    LOAD(nvrtc, nvrtcCompileProgram, "nvrtcCompileProgram");
-    LOAD(nvrtc, nvrtcGetPTXSize, "nvrtcGetPTXSize");
-    LOAD(nvrtc, nvrtcGetPTX, "nvrtcGetPTX");
-    LOAD(nvrtc, nvrtcGetProgramLogSize, "nvrtcGetProgramLogSize");
-    LOAD(nvrtc, nvrtcGetProgramLog, "nvrtcGetProgramLog");
-    LOAD(nvrtc, nvrtcDestroyProgram, "nvrtcDestroyProgram");
 
     int rc, count = 0, device = 0;
     if ((rc = cuInit(0)) != 0) return fail(err, err_len, "cuInit failed", rc);
@@ -99,31 +80,8 @@ int pqvrf_cuda_init(const char *source, char *name, int name_len, char *err, int
     if ((rc = cuDeviceGetName(name, name_len, device)) != 0) return fail(err, err_len, "cuDeviceGetName failed", rc);
     if ((rc = cuCtxCreate(&context, 0, device)) != 0) return fail(err, err_len, "cuCtxCreate failed", rc);
 
-    nvrtcProgram program;
-    if ((rc = nvrtcCreateProgram(&program, source, "pq_vrf.cu", 0, NULL, NULL)) != 0) return fail(err, err_len, "nvrtcCreateProgram failed", rc);
-    if ((rc = nvrtcCompileProgram(program, 0, NULL)) != 0) {
-        size_t log_size = 0;
-        nvrtcGetProgramLogSize(program, &log_size);
-        char *log = calloc(log_size + 1, 1);
-        if (log != NULL) {
-            nvrtcGetProgramLog(program, log);
-            snprintf(err, err_len, "the cuda kernel does not compile (code %d): %s", rc, log);
-            free(log);
-        }
-        nvrtcDestroyProgram(&program);
-        return 1;
-    }
-    size_t ptx_size = 0;
-    if ((rc = nvrtcGetPTXSize(program, &ptx_size)) != 0) return fail(err, err_len, "nvrtcGetPTXSize failed", rc);
-    char *ptx = malloc(ptx_size);
-    if (ptx == NULL) return fail(err, err_len, "out of memory", 0);
-    if ((rc = nvrtcGetPTX(program, ptx)) != 0) return fail(err, err_len, "nvrtcGetPTX failed", rc);
-    nvrtcDestroyProgram(&program);
-
     CUmodule module;
-    rc = cuModuleLoadData(&module, ptx);
-    free(ptx);
-    if (rc != 0) return fail(err, err_len, "cuModuleLoadData failed", rc);
+    if ((rc = cuModuleLoadData(&module, ptx)) != 0) return fail(err, err_len, "the nvidia driver does not load the kernel, it may be too old", rc);
     if ((rc = cuModuleGetFunction(&subtree_fn, module, "subtree")) != 0) return fail(err, err_len, "no subtree kernel", rc);
     if ((rc = cuModuleGetFunction(&reduce_fn, module, "reduce")) != 0) return fail(err, err_len, "no reduce kernel", rc);
     if ((rc = cuMemAlloc(&pre_dev, 7 * sizeof(u64))) != 0) return fail(err, err_len, "cuMemAlloc failed", rc);

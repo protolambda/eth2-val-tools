@@ -182,7 +182,7 @@ Generates everything a post-quantum network needs for a range of accounts of a m
 
 The VRF trees are hashed on a GPU when the machine has one, about 1 second per validator on an NVIDIA RTX 5090 and 7 seconds on an Apple M5 Max, against about 2 minutes on the CPU cores of the latter. `--gpu` is `auto` by default: Metal on macOS, CUDA on Linux, else the CPU. Each tree hashed on a GPU is checked against the CPU for its first subtree and its root.
 - Metal needs a macOS build with cgo, which is what `go build` gives on a Mac with the Xcode command line tools.
-- CUDA needs a Linux build with cgo, the NVIDIA driver (`libcuda.so.1`) and the CUDA runtime compiler (`libnvrtc.so`, part of the CUDA toolkit and of the `nvidia/cuda` runtime images) on the machine. Both are loaded when the tool runs: the same binary uses the CPU where they are missing.
+- CUDA needs a Linux build with cgo and the NVIDIA driver (`libcuda.so.1`), which is loaded when the tool runs: the same binary uses the CPU where it is missing. In a container, the NVIDIA container toolkit provides the driver: `docker run --gpus all`. The kernel is shipped compiled, in `pq_vrf_cuda_kernel.ptx`: after a change to `pq_vrf_cuda_kernel.cu`, build it again with `nvcc -ptx -O3 pq_vrf_cuda_kernel.cu -o pq_vrf_cuda_kernel.ptx`.
 
 Approximate times for 10,000 validators, from runs of 64 to 256 accounts:
 

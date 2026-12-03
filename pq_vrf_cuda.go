@@ -17,8 +17,8 @@ import (
 	"unsafe"
 )
 
-//go:embed pq_vrf_cuda_kernel.cu
-var pqVRFCUDASource string
+//go:embed pq_vrf_cuda_kernel.ptx
+var pqVRFCUDAKernel string
 
 type pqVRFCUDA struct {
 	sync.Mutex
@@ -38,11 +38,11 @@ func init() {
 func openPQVRFCUDA(subtreeHeight int) (*pqVRFCUDA, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	source := C.CString(pqVRFCUDASource)
-	defer C.free(unsafe.Pointer(source))
+	kernel := C.CString(pqVRFCUDAKernel)
+	defer C.free(unsafe.Pointer(kernel))
 	var name [256]C.char
-	var errMsg [2048]C.char
-	if C.pqvrf_cuda_init(source, &name[0], C.int(len(name)), &errMsg[0], C.int(len(errMsg))) != 0 {
+	var errMsg [256]C.char
+	if C.pqvrf_cuda_init(kernel, &name[0], C.int(len(name)), &errMsg[0], C.int(len(errMsg))) != 0 {
 		return nil, errors.New(C.GoString(&errMsg[0]))
 	}
 	return &pqVRFCUDA{name: C.GoString(&name[0]), subtreeHeight: subtreeHeight}, nil
